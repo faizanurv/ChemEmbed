@@ -83,7 +83,8 @@ jobs:
   # runtime dependency, shows up here and nowhere else.
   test:
     needs: package
-    runs-on: ubuntu-latest
+    # ubuntu-latest is now 26.04, which has no Python 3.9 build; the 3.9 floor runs on 24.04.
+    runs-on: ${{ matrix.python-version == '3.9' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
