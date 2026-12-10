@@ -7,6 +7,17 @@ All notable changes to ChemEmbed are recorded here. The format follows
 Release notes on GitHub are generated from the entry for the version being released,
 so this file is the single source for what changed.
 
+## [1.2.1] - 2026-12-10
+
+### Fixed
+
+- **`with_smiles` mode now reads the Parquet reference database.**
+  `load_reference_database_with_smiles()` called `pd.read_pickle()` directly, so the
+  official `chemembed_reference_mol2vec_300d_520k.parquet` worked in `without_smiles`
+  mode but failed in `with_smiles` mode. It now uses the same format-sniffing reader as
+  the `without_smiles` loader; pickle paths behave exactly as before. Parquet and pickle
+  give identical top candidate, cosine and Tanimoto scores.
+
 ## [1.2.0] - 2026-08-25
 
 ### Fixed

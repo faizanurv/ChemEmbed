@@ -92,7 +92,7 @@ def load_reference_database_with_smiles(path, adduct):
     """
     Load and preprocess the reference database for 'with_smiles' input.
     """
-    final_mol2vec = pd.read_pickle(path)
+    final_mol2vec = _read_reference_any_format(path)
 
     # Calculate Precursormz and Molecular_Formula
     def calculate_molecular_formula(mol):
