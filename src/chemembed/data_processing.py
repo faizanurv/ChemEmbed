@@ -5,95 +5,16 @@ import numpy as np
 from rdkit import Chem
 import scipy.sparse
 
+from .spectrum_io import read_spectra
+
+
 def msp_to_dataframe_with_smiles(msp_file):
-    """
-    Convert an MSP file with SMILES to a pandas DataFrame.
-    """
-    data = {"smile": [], "Precursor": [], "Adduct": [], "spectra": []}
-    with open(msp_file, 'r') as f:
-        current_smile = None
-        current_precursor = None
-        current_adduct = None
-        current_spectra = []
+    return read_spectra(msp_file, with_smiles=True)
 
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue  # Skip empty lines
-            if line.startswith("smile:"):
-                if current_smile:
-                    # Save previous spectrum
-                    data["smile"].append(current_smile)
-                    data["Precursor"].append(current_precursor)
-                    data["Adduct"].append(current_adduct)
-                    data["spectra"].append(current_spectra)
-                # Start new spectrum
-                current_smile = line.split(":", 1)[1].strip()
-                current_spectra = []
-            elif line.startswith("Precursor:"):
-                current_precursor = float(line.split(":", 1)[1].strip())
-            elif line.startswith("Adduct:"):
-                current_adduct = line.split(":", 1)[1].strip()
-            elif line[0].isdigit():
-                mz_intensity = line.split()
-                if len(mz_intensity) >= 2:
-                    mz = float(mz_intensity[0])
-                    intensity = float(mz_intensity[1])
-                    current_spectra.append((mz, intensity))
-        # Append the last spectrum
-        if current_smile:
-            data["smile"].append(current_smile)
-            data["Precursor"].append(current_precursor)
-            data["Adduct"].append(current_adduct)
-            data["spectra"].append(current_spectra)
-
-    df = pd.DataFrame(data)
-    return df
 
 def msp_to_dataframe_without_smiles(msp_file):
-    """
-    Convert an MSP file without SMILES to a pandas DataFrame.
-    """
-    data = {"Unique_ID": [], "Precursor": [], "Adduct": [], "spectra": []}
-    with open(msp_file, 'r') as f:
-        current_id = None
-        current_precursor = None
-        current_adduct = None
-        current_spectra = []
+    return read_spectra(msp_file, with_smiles=False)
 
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue  # Skip empty lines
-            if line.startswith("Name:"):
-                if current_id:
-                    # Save previous spectrum
-                    data["Unique_ID"].append(current_id)
-                    data["Precursor"].append(current_precursor)
-                    data["Adduct"].append(current_adduct)
-                    data["spectra"].append(current_spectra)
-                # Start new spectrum
-                current_id = line.split(":", 1)[1].strip()
-                current_spectra = []
-            elif line.startswith("Precursor:"):
-                current_precursor = float(line.split(":", 1)[1].strip())
-            elif line.startswith("Adduct:"):
-                current_adduct = line.split(":", 1)[1].strip()
-            elif line[0].isdigit():
-                mz_intensity = line.split()
-                if len(mz_intensity) >= 2:
-                    mz = float(mz_intensity[0])
-                    intensity = float(mz_intensity[1])
-                    current_spectra.append((mz, intensity))
-        # Append the last spectrum
-        if current_id:
-            data["Unique_ID"].append(current_id)
-            data["Precursor"].append(current_precursor)
-            data["Adduct"].append(current_adduct)
-            data["spectra"].append(current_spectra)
-
-    df = pd.DataFrame(data)
-    return df
 
 def normalized_intensity(intensity, max_value):
     temp = intensity / max_value
@@ -115,6 +36,7 @@ def preprocess_spectra_with_smiles(df_spec, intensity_threshold):
     """
     ls_temp1 = []
     ls_smile = []
+    identifiers = []
     ls_mass = []
 
     for i in range(len(df_spec)):
@@ -130,6 +52,8 @@ def preprocess_spectra_with_smiles(df_spec, intensity_threshold):
         if ls_temp != []:
             ls_mass.append(df_spec["Precursor"].iloc[i])
             ls_smile.append(df_spec["smile"].iloc[i])
+            if "Unique_ID" in df_spec:
+                identifiers.append(df_spec["Unique_ID"].iloc[i])
             ls_temp1.append(ls_temp)
 
     ls_int = []
@@ -179,6 +103,8 @@ def preprocess_spectra_with_smiles(df_spec, intensity_threshold):
         "spectra": step_three_lst
     })
 
+    if identifiers:
+        norm_df['Unique_ID'] = identifiers
     return norm_df
 
 def preprocess_spectra_without_smiles(df_spec, intensity_threshold):
@@ -314,22 +240,26 @@ def process_data_with_smiles(norm_df, tolerance, resolution, max_mz):
 
         norm_df.loc[i, 'up_inchikey'] = inchikey[:14]
 
+    group_keys = ['up_inchikey']
+    if 'Unique_ID' in norm_df:
+        norm_df['Unique_ID'] = norm_df['Unique_ID'].fillna(norm_df['smile'])
+        group_keys.append('Unique_ID')
     list_data = [norm_df]
     # Assuming `list_data` is a list of DataFrames with the columns: ['up_inchikey', 'spectra', 'smile', 'Precursor']
     list_final_data = []
 
     for data in list_data:
         # Drop duplicates based on 'up_inchikey' to work with unique keys directly
-        unique_keys_df = data[['up_inchikey', 'smile', 'Precursor']].drop_duplicates('up_inchikey')
+        unique_keys_df = data[group_keys + ['smile', 'Precursor']].drop_duplicates(group_keys)
 
         # Aggregate spectra and smiles by 'up_inchikey'
-        aggregated = data.groupby('up_inchikey').agg({
+        aggregated = data.groupby(group_keys).agg({
             'spectra': lambda x: [y for sublist in x for y in sublist],  # Flatten the list of lists
             'smile': 'first'  # Assuming the first smile per up_inchikey is representative
         }).reset_index()
 
         # Merge with unique_keys_df to get 'Precursor' and 'smile' columns aligned with aggregated data
-        final_df = pd.merge(aggregated, unique_keys_df, on='up_inchikey', suffixes=('', '_drop')).drop(['smile_drop'],
+        final_df = pd.merge(aggregated, unique_keys_df, on=group_keys, suffixes=('', '_drop')).drop(['smile_drop'],
                                                                                                        axis=1)
 
         # At this point, 'final_df' contains unique 'up_inchikey' rows with aggregated 'spectra', and first 'smile' and 'Precursor' values.
@@ -340,9 +270,6 @@ def process_data_with_smiles(norm_df, tolerance, resolution, max_mz):
         # Dropping 'spectra' as it's already split into 'mz' and 'ints'
         final_df.drop(['spectra'], axis=1, inplace=True)
 
-        # Drop duplicates based on 'smile'
-        final_df.drop_duplicates(subset=['smile'], inplace=True)
-
         list_final_data.append(final_df)
     final_df_pr_spec = list_final_data[0]
     '''aggregated = norm_df.groupby('smile').agg({
@@ -350,7 +277,7 @@ def process_data_with_smiles(norm_df, tolerance, resolution, max_mz):
         'Precursor': 'first'
     }).reset_index()'''
 
-    # final_df = pd.merge(aggregated, unique_keys_df, on='up_inchikey', suffixes=('', '_drop')).drop(['smile_drop'], axis=1)
+    # final_df = pd.merge(aggregated, unique_keys_df, on=group_keys, suffixes=('', '_drop')).drop(['smile_drop'], axis=1)
 
     # Split the spectra into 'mz' and 'ints'
     #aggregated['mz'], aggregated['ints'] = zip(*aggregated['spectra'].apply(lambda x: list(zip(*x)) if x else ([], [])))
@@ -368,7 +295,6 @@ def process_data_without_smiles(norm_df, tolerance, resolution, max_mz):
     norm_df['mz'] = norm_df['spectra'].apply(lambda x: [item[0] for item in x])
     norm_df['ints'] = norm_df['spectra'].apply(lambda x: [item[1] for item in x])
     norm_df.drop(['spectra'], axis=1, inplace=True)
-    norm_df.drop_duplicates(subset=['Unique_ID'], inplace=True)
     norm_df.reset_index(drop=True, inplace=True)
 
     # Continue processing similar to 'with_smiles'

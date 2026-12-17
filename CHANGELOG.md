@@ -7,6 +7,22 @@ All notable changes to ChemEmbed are recorded here. The format follows
 Release notes on GitHub are generated from the entry for the version being released,
 so this file is the single source for what changed.
 
+## [Unreleased]
+
+### Added
+
+- Single-file annotation accepts MSP and MGF with `--input`. For MGF without an explicit adduct, use `--assume_adduct` when every spectrum has the selected adduct.
+- Input errors identify the affected spectrum when precursor, fragment or ion metadata cannot be used with the selected model.
+
+### Changed
+
+- Single-file results retain supplied feature IDs. For MGF records without a feature ID or accession, `SCANS` takes precedence over `TITLE`.
+- Equivalent precursor masses and adduct spellings can appear under different headers. Batch MGF conversion preserves precursor precision.
+
+### Fixed
+
+- The batch command starts with the example configuration when `chemembed_root` is omitted.
+
 ## [1.2.1] - 2026-12-10
 
 ### Fixed

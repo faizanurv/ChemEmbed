@@ -11,8 +11,7 @@ class class_ls(Dataset):
         self.X = df['coo_format_data'].tolist()
         self.N = df['Precursor'].tolist()
         self.sm = df['smile'].tolist()
-        # **Set unique_id to SMILES**
-        self.unique_ids = df['smile'].tolist()
+        self.unique_ids = df.get('Unique_ID', df['smile']).tolist()
 
     def __getitem__(self, index):
         feature = self.X[index]
@@ -23,7 +22,7 @@ class class_ls(Dataset):
         lenght_spectra = non_zero_indices.shape[0]
         smile = self.sm[index]
         precursor = self.N[index]
-        unique_id = self.unique_ids[index]  # This is now the SMILES string
+        unique_id = self.unique_ids[index]
         return t1, torch.tensor(precursor, dtype=torch.float32), smile, torch.tensor(lenght_spectra, dtype=torch.int32), unique_id
 
     def __len__(self):

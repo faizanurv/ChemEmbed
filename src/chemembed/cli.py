@@ -2,6 +2,7 @@
 
 import argparse
 from .chemembed_single_file import run
+from .spectrum_io import SpectrumInputError
 from .reference_utils import DEFAULT_PRECURSOR_TOLERANCE_PPM
 
 
@@ -11,10 +12,13 @@ def main():
     """
     parser = argparse.ArgumentParser(description='Process and predict mass spectrometry data.')
     # input type
-    parser.add_argument('--input_file_type', type=str, default='with_smiles', choices=["with_smiles", "without_smiles"], help='Does the input file time include smiles.')
+    parser.add_argument('--input_file_type', type=str, default='with_smiles', choices=["with_smiles", "without_smiles"], help='Whether the spectra include SMILES.')
     parser.add_argument('--adduct', type=str, default='+', choices=["+", "-"], help='Choose "-" for M-H or "+" for M+H based on the adduct type.')
 
     # input files
+    parser.add_argument('--input', help='MS/MS spectra in MSP or MGF format.')
+    parser.add_argument('--assume_adduct', action='store_true',
+                        help='Use the selected adduct for MGF spectra with no adduct field.')
     parser.add_argument('--msp_file_positive', type=str, help='Path to the positive mode spectra file.')
     parser.add_argument('--msp_file_negative', type=str, help='Path to the negative mode spectra file.')
 
@@ -43,11 +47,11 @@ def main():
 
     args = parser.parse_args()
 
-    if args.adduct == "+" and not args.msp_file_positive:
-        parser.error("--msp_file_positive is required when --adduct is '+'")
-
-    if args.adduct == "-" and not args.msp_file_negative:
-        parser.error("--msp_file_negative is required when --adduct is '-'")
+    polarity_file = 'msp_file_positive' if args.adduct == '+' else 'msp_file_negative'
+    if args.input and getattr(args, polarity_file):
+        parser.error(f"choose either --input or --{polarity_file}")
+    if not args.input and not getattr(args, polarity_file):
+        parser.error(f"--input or --{polarity_file} is required for this polarity")
 
     if args.adduct == "+" and not args.model_path_positive:
         parser.error("--model_path_positive is required when --adduct is '+'")
@@ -56,7 +60,10 @@ def main():
         parser.error("--model_path_negative is required when --adduct is '-'")
 
 
-    run(vars(args))
+    try:
+        run(vars(args))
+    except SpectrumInputError as exc:
+        parser.exit(2, f"Input error: {exc}\n")
 
 
 if __name__ == "__main__":

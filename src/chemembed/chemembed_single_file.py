@@ -2,13 +2,13 @@ from torch.utils.data import DataLoader
 
 # Import functions from our modules
 from .data_processing import (
-    msp_to_dataframe_with_smiles,
-    msp_to_dataframe_without_smiles,
     preprocess_spectra_with_smiles,
     preprocess_spectra_without_smiles,
     process_data_with_smiles,
     process_data_without_smiles
 )
+
+from .spectrum_io import read_spectra
 
 from .model_utils import (
     load_model,
@@ -28,15 +28,13 @@ def run(config: dict):
     input_type = config['input_file_type']
     adduct = config['adduct']
 
+    polarity = 'positive' if adduct == '+' else 'negative'
+    source = config.get('input') or config[f'msp_file_{polarity}']
+    spectra = read_spectra(source, with_smiles=input_type == 'with_smiles',
+                           selected_adduct=adduct, assume_adduct=config.get('assume_adduct', False))
+
     if input_type == 'with_smiles':
-        # Processing for 'with_smiles'
-        if config['adduct'] == "+":
-            print("Positive Point")
-            msp_df = msp_to_dataframe_with_smiles(config['msp_file_positive'])
-        else:
-            print("Negative Point")
-            msp_df = msp_to_dataframe_with_smiles(config['msp_file_negative'])
-        norm_df = preprocess_spectra_with_smiles(msp_df, config['intensity_threshold'])
+        norm_df = preprocess_spectra_with_smiles(spectra, config['intensity_threshold'])
         final_up = process_data_with_smiles(norm_df, config['tolerance'], config['resolution'], config['max_mz'])
         final_up.to_pickle(config['preprocessed_data'])
         from .data_loaders import inference_dataset_loader as data_loader_module
@@ -45,12 +43,7 @@ def run(config: dict):
         reference_loader_fn = load_reference_database_with_smiles
         matcher_fn = match_predictions_to_reference_with_smiles
     else:
-        # Processing for 'without_smiles'
-        if config['adduct'] == "+":
-            msp_df = msp_to_dataframe_without_smiles(config['msp_file_positive'])
-        else:
-            msp_df = msp_to_dataframe_without_smiles(config['msp_file_negative'])
-        norm_df = preprocess_spectra_without_smiles(msp_df, config['intensity_threshold'])
+        norm_df = preprocess_spectra_without_smiles(spectra, config['intensity_threshold'])
         final_up = process_data_without_smiles(norm_df, config['tolerance'], config['resolution'], config['max_mz'])
         final_up.to_pickle(config['preprocessed_data'])
         from .data_loaders import spectra_inference_dataset_loader as data_loader_module

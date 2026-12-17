@@ -5,10 +5,10 @@ A deep learning framework for metabolite identification using enhanced MS/MS dat
 
 ## Features
 
-- **Data Preprocessing:** Converts MSP files to structured DataFrames and preprocesses spectra data for model input.
+- **Data Preprocessing:** Reads MSP and MGF spectra into structured DataFrames and preprocesses spectra data for model input.
 - **Model Prediction:** Utilizes a pre-trained CNN model to predict molecular embeddings from spectra data.
 - **Candidate Matching:** Matches predicted embeddings with a reference database to find top candidate molecules based on cosine similarity.
-- **Support for Multiple Input Types:** Handles MSP files both **with** and **without** SMILES annotations, controlled via a configuration parameter.
+- **Support for Multiple Input Types:** Handles MSP and MGF files both **with** and **without** SMILES annotations, controlled via a configuration parameter.
 - **Configurable Parameters:** Allows users to adjust parameters like intensity thresholds, resolution, and the number of top candidates via a YAML configuration file.
 - **Modular Codebase:** Organized into separate modules for easy maintenance and scalability.
 
@@ -108,16 +108,15 @@ differently sized reference are not directly comparable.
 ```bash
 chemembed --input_file_type without_smiles \
           --adduct "+" \
-          --msp_file_positive your_spectra.msp \
+          --input your_spectra.mgf \
           --model_path_positive data_model_files/model_positive.bin \
           --reference_database data_model_files/chemembed_reference_mol2vec_300d_520k.parquet \
           --top_n_candidates 5 \
           --prediction_results results.csv
 ```
 
-Only the flags for the polarity you select are required: with `--adduct "+"` you
-need `--msp_file_positive` and `--model_path_positive`, and the negative-mode
-equivalents may be omitted.
+Use `--input` for MSP or MGF and supply the model for the selected adduct.
+The existing `--msp_file_positive` and `--msp_file_negative` options are also supported.
 
 ### Precursor mass tolerance
 
@@ -159,10 +158,11 @@ Note: If you do not specify the `--config` argument, the script will default to 
 
 ## Batch annotation — `chemembed_by_file.py` (FAISS GPU edition)
 
-`main.py` annotates a single MSP file. `chemembed_by_file.py` is the batch entry
+`main.py` annotates a single MSP or MGF file. `chemembed_by_file.py` is the batch entry
 point: it walks a directory of samples, reads each sample's GNPS/SIRIUS MGF, and
-writes `chemembed_annotation/{converted_spectra.msp, preprocessed_data.pkl,
-chemembed_results.csv}` per sample.
+writes `converted_spectra.msp`, `preprocessed_data.pkl` and `chemembed_results.csv`
+under `annotations/chemembed/` beside the input MGF. Each sample directory needs
+a `<sample>_metadata.tsv` whose first data row has `sample_type` set to `sample`.
 
 ```bash
 cp chemembed_config.example.yml chemembed_config.yml   # then edit the paths
@@ -299,7 +299,7 @@ chemembed --input_file_type with_smiles \
 The application is configured through a `config.yaml` file, which contains several sections:
 
 #### Input Files
-- `msp_file`: Path to the input MSP file containing spectra data.
+- `input`: Path to the MSP or MGF file containing spectra data.
 - `reference_database`: Path to the reference database pickle file.
 - `model_path`: Path to the pre-trained CNN model file.
 
@@ -309,7 +309,7 @@ The application is configured through a `config.yaml` file, which contains sever
 
 #### Parameters
 - `top_n_candidates`: Number of top candidate molecules to retrieve from the reference database. (default: 5)
-- `input_file_type`: Type of the input MSP file. Options are 'with_smiles' and 'without_smiles'. (default: 'with_smiles')
+- `input_file_type`: Whether the spectra include structures. Options are 'with_smiles' and 'without_smiles'. (default: 'with_smiles')
 
 #### Example `config.yaml` File
 
@@ -339,26 +339,39 @@ adduct: Choose '-' for M-H or '+' for M+H based on the adduct type.
 
 ### Using Different Input File Types
 
-- `with_smiles`: Use this option if your MSP file includes SMILES strings for each spectrum. The pipeline will utilize SMILES information during data processing and candidate matching, including Tanimoto similarity calculations.
+- `with_smiles`: Use this option if your spectra file includes SMILES strings for each spectrum. The pipeline will utilize SMILES information during data processing and candidate matching, including Tanimoto similarity calculations.
 
-- `without_smiles`: Use this option if your MSP file does not include SMILES strings. The pipeline will process the data accordingly and perform candidate matching without relying on SMILES information.
+- `without_smiles`: Use this option if your spectra file does not include SMILES strings. The pipeline will process the data accordingly and perform candidate matching without relying on SMILES information.
+
+Each record needs a positive precursor m/z and usable fragment peaks. Spectra
+with a precursor above m/z 1000 are excluded during preprocessing and produce
+no result row. MSP headers
+are case-insensitive and accept common aliases such as `PRECURSORMZ`,
+`PRECURSOR_TYPE` and `SMILES`. In MGF, put each spectrum between `BEGIN IONS`
+and `END IONS`, with `PEPMASS` and an `ADDUCT` or `ION` field. If a record has
+no feature ID or accession, ChemEmbed uses `SCANS` before `TITLE`. For MGF files without an adduct field,
+use `--assume_adduct` only when every spectrum has the selected adduct.
+Charge and polarity must agree with the selected model. Run each polarity separately.
 
 ### MSP File Format Guide
 #### 1. MSP File with SMILES
 This format includes SMILES notation, which provides the molecule's structure, followed by metadata and peak data.
 ##### Format:
-```bash smile: <SMILES notation>
-smile: <smile >
+```text
+smile: <SMILES>
 Precursor: <precursor m/z value>
 Adduct: <adduct type>
 Num Peaks: <number of peaks>
 <m/z> <intensity>
-<m/z> <intensity> 
-... 
+<m/z> <intensity>
+...
+```
+
 ##### Example:
+```text
 smile: Clc1ccc(cc1)S(=O)(=O)NC2CC2
 Precursor: 230.0048
-Adduct: [M+H]+
+Adduct: [M-H]-
 Num Peaks: 16
 63.9623 0.15257457101400854
 64.9701 0.32720519597920816
@@ -378,8 +391,10 @@ Num Peaks: <number of peaks>
 <m/z> <intensity>
 <m/z> <intensity>
 ...
+```
 
 ##### Example:
+```text
 Name: ID1
 Precursor: 478.1471
 Adduct: [M-H]-

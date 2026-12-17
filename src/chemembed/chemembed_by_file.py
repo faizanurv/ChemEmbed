@@ -221,7 +221,7 @@ def spectrum_to_msp(spectrum: Dict[str, Any], adduct_string: str) -> str:
     lines.append(f"FEATURE_ID: {fid}")
 
     pepmass = spectrum.get("pepmass")
-    lines.append(f"Precursor: {pepmass:.6f}" if pepmass is not None else "Precursor: 0.000000")
+    lines.append(f"Precursor: {pepmass}" if pepmass is not None else "Precursor: 0.000000")
     lines.append(f"Adduct: {adduct_string}")
 
     rt = spectrum.get("rt")
@@ -958,7 +958,6 @@ def main():
 
     print(f"Data path  : {cfg['treated_data_path']}")
     print(f"Ionization : {ionization}")
-    print(f"ChemEmbed  : {cfg['chemembed_root']}")
     print(f"Top-N      : {cfg['top_n_candidates']}")
     print(f"faiss_k    : {cfg['faiss_k']}")
     print(f"batch_size : {cfg['batch_size']}")
